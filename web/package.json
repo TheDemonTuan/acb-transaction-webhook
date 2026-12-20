@@ -36,7 +36,7 @@
     "tailwindcss": "4.3.5",
     "@types/bun": "1.4.5",
     "postcss": "8.5.33",
-    "vite": "8.3.3",
+    "vite": "8.3.7",
     "wrangler": "4.165.0"
   }
 }
