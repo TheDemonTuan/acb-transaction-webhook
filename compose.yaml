@@ -24,7 +24,7 @@ services:
       - bark
 
   bark:
-    image: ghcr.io/finb/bark-server:latest
+    image: ghcr.io/finb/bark-server:latest@sha256:e515a25ce024861ecdb9b5058b2f504ddbf529ab508808a5648b93f414746140
     container_name: acb-bark-dev
     ports:
       - "8080:8080"
