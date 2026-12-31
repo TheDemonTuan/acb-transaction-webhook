@@ -178,7 +178,7 @@ printf "\n"
 # ----------------------------------------------------
 printf "2. Testing Third-Party Bark Policy Validator (verify-third-party-policy.sh)...\n"
 
-bark_approved_digest="sha256:32d65b07fa835c99b31a396b77727a04ed058377fc2482da3e9dc7397167ffc4"
+bark_approved_digest="sha256:afc70f56dbf6e45fd3c02053bc2ed8bea2065873f0389569f7951a5f23eed93d"
 bark_approved_image="ghcr.io/finb/bark-server@$bark_approved_digest"
 
 # 2.1 Production allowlist check
