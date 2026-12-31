@@ -17,6 +17,7 @@ def test_provider_defaults_to_one_local_offline_worker(tmp_path):
     assert pool.worker_env["HF_HUB_CACHE"] == str(tmp_path.resolve() / "hf" / "hub")
     assert pool.worker_env["HF_HUB_OFFLINE"] == "1"
     assert pool.worker_env["HF_HUB_DISABLE_TELEMETRY"] == "1"
+    assert pool.worker_env["ORT_DISABLE_TELEMETRY"] == "1"
     for variable in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
         assert pool.worker_env[variable] == "2"
 
