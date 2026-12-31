@@ -10,11 +10,11 @@ This TTS Python component retains its original MIT copyright and permission
 notice in application-MIT.txt. Complete TTS application source is in /app/app;
 its Dockerfile, dependency locks and pack builder are in /app/licenses/application.
 
-lameenc 1.8.4 and the bundled LAME 3.100 encoder are LGPL-3.0-or-later and
+lameenc 1.9.0 and the bundled LAME 4.0 encoder are LGPL-3.0-or-later and
 LGPL-2.0-or-later respectively; see their original LICENSE/COPYING files in
 source archives. Their full unmodified corresponding sources and build scripts
 are supplied here. The independently replaceable Python extension modules are
-installed under /opt/venv/lib/python3.13/site-packages. Recipients may replace
+installed under /opt/venv/lib/python3.14/site-packages. Recipients may replace
 or rebuild these modules with modified versions; no signatures enforce originals.
 
 Corresponding sources are included in /app/licenses/source, with exact hashes

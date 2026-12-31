@@ -98,6 +98,11 @@
       "rangeStrategy": "bump"
     },
     {
+      "description": "The TTS gateway's Python stays below 3.15 until onnxruntime ships cp315 wheels.",
+      "matchPackageNames": ["python", "actions/python-versions"],
+      "allowedVersions": "<3.15"
+    },
+    {
       "description": "Minimum Bun compatibility is a deliberate application decision.",
       "matchManagers": ["bun", "npm"],
       "matchDepTypes": ["engines"],

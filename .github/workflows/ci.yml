@@ -16,12 +16,12 @@ jobs:
           fetch-depth: 0
       - name: Check generated source and whitespace
         run: git diff --check
-      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: '24.18.0'
+          node-version: '26'
       - name: Validate Renovate configuration and automerge policy
         run: |
-          npx --yes --package renovate@44.178.5 -c 'renovate-config-validator --strict .github/renovate.json .github/renovate-oss.json && node scripts/verify-renovate-policy.mjs'
+          npx --yes --package renovate@45.60.4 -c 'renovate-config-validator --strict .github/renovate.json .github/renovate-oss.json && node scripts/verify-renovate-policy.mjs'
       - name: Verify GitHub Actions are pinned
         run: bash scripts/verify-actions-pinned.sh
       - name: Verify deployment and platform script syntax
@@ -57,7 +57,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: web/.bun-version
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: 1.27.5
       - name: Install frontend dependencies
@@ -72,9 +72,9 @@ jobs:
         run: |
           go test -race ./...
           go vet ./...
-      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: '3.13'
+          python-version: '3.14'
       - name: Install TTS test dependencies
         run: |
           sudo apt-get update
@@ -123,7 +123,7 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: web/.bun-version
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: 1.27.5
       - name: Install frontend dependencies
@@ -148,7 +148,7 @@ jobs:
         run: bun run e2e -- voice-announcements.spec.ts voice-owner-lifecycle.spec.ts voice-real-audio.spec.ts --reporter=line,html,json --output=test-results/voice
       - name: Upload voice screenshots, measurements and browser reports
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: voice-browser-evidence
           path: |
@@ -162,11 +162,11 @@ jobs:
     name: Docker smoke test (gateway)
     timeout-minutes: 15
     needs: verify
-    runs-on: ubuntu-24.04-arm
+    runs-on: ubuntu-26.04-arm
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: docker/setup-buildx-action@b5ca514318bd6ebac0fb2aedd5d36ec1b5c232a2 # v3.10.0
-      - uses: docker/build-push-action@ca877d9245402d1537745e0e356eab47c3520991 # v6.13.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           target: gateway
@@ -192,7 +192,7 @@ jobs:
           exit 1
       - name: Install pinned Trivy
         env:
-          TRIVY_VERSION: 0.74.0
+          TRIVY_VERSION: 0.77.0
         run: |
           set -euo pipefail
           archive="trivy_${TRIVY_VERSION}_Linux-ARM64.tar.gz"
@@ -226,11 +226,11 @@ jobs:
     name: Docker smoke test (tts-gateway)
     timeout-minutes: 10
     needs: verify
-    runs-on: ubuntu-24.04-arm
+    runs-on: ubuntu-26.04-arm
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: docker/setup-buildx-action@b5ca514318bd6ebac0fb2aedd5d36ec1b5c232a2 # v3.10.0
-      - uses: docker/build-push-action@ca877d9245402d1537745e0e356eab47c3520991 # v6.13.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: ./tts-gateway
           push: false
@@ -242,7 +242,7 @@ jobs:
           TTS_SMOKE_OFFLINE=1 bash deploy/smoke-test-tts-gateway.sh acb-tts-gateway:smoke-test
       - name: Install pinned Trivy
         env:
-          TRIVY_VERSION: 0.74.0
+          TRIVY_VERSION: 0.77.0
         run: |
           set -euo pipefail
           archive="trivy_${TRIVY_VERSION}_Linux-ARM64.tar.gz"

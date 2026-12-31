@@ -121,7 +121,7 @@ func webhookFixture() map[string]any {
 		"transactionDateTime": "2026-10-08 10:05:00", "currency": "VND",
 		"paymentLinkId": "fixture-link", "code": "00", "desc": "success",
 		"virtualAccountNumber": "VA-ORDER-1",
-		"unknownSignedField":   map[string]any{"safe": []any{1, 2, 3}},
+		"unknownSignedField":   "retained",
 	}
 }
 
@@ -204,6 +204,12 @@ func TestPayOSVerifyFullDataAndPanicGuards(t *testing.T) {
 	body["data"].(map[string]any)["unknownSignedField"] = "tampered"
 	if _, err := adapter.Verify(context.Background(), body); !errors.Is(err, ErrInvalidSignature) {
 		t.Fatal("unknown fields were discarded before verification")
+	}
+	// Webhooks are flat; a nested value would make the signed string ambiguous (GHSA-ghjh-8q98-fg8g).
+	nested := webhookFixture()
+	nested["unknownSignedField"] = map[string]any{"safe": []any{1, 2, 3}}
+	if _, err := adapter.Verify(context.Background(), map[string]any{"data": nested, "signature": fixtureSignature(t, nested)}); !errors.Is(err, ErrInvalidSignature) {
+		t.Fatalf("nested signed field accepted: %v", err)
 	}
 	for _, signature := range []any{nil, 123, map[string]any{}, []any{}, "", strings.Repeat("x", 64), strings.Repeat("0", 63)} {
 		body := map[string]any{"data": webhookFixture(), "signature": signature}

@@ -1,7 +1,7 @@
-fastapi>=0.141.1
-starlette>=1.6.0
-uvicorn[standard]>=0.52.4
-pydantic>=2.13.5
-vieneu==3.8.3
-msgpack==1.2.3
-lameenc==1.8.4
+fastapi>=0.170.1
+starlette>=1.11.2
+uvicorn[standard]>=0.58.0
+pydantic>=2.14.4
+vieneu==3.9.2
+msgpack==1.2.4
+lameenc==1.9.0

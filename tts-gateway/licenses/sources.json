@@ -1,14 +1,14 @@
 [
   {
-    "file": "lameenc-1.8.4.tar.gz",
-    "url": "https://codeload.github.com/chrisstaite/lameenc/tar.gz/refs/tags/v1.8.4",
-    "sha256": "70c7a23830c98139f2b8e2ebdd56990b3e8e50bb8eaf22daa7b8861b1f6bffcb",
-    "bytes": 13499
+    "file": "lameenc-1.9.0.tar.gz",
+    "url": "https://codeload.github.com/chrisstaite/lameenc/tar.gz/refs/tags/v1.9.0",
+    "sha256": "1d96b6d818d00d5d479ecfc01c8939f3fde1ee002a133577d6f42354181044f7",
+    "bytes": 13900
   },
   {
-    "file": "lame-3.100.tar.gz",
-    "url": "https://downloads.sourceforge.net/project/lame/lame/3.100/lame-3.100.tar.gz",
-    "sha256": "ddfe36cab873794038ae2c1210557ad34857a4b6bdc515785d1da9e175b1da1e",
-    "bytes": 1524133
+    "file": "lame-4.0.tar.gz",
+    "url": "https://downloads.sourceforge.net/project/lame/lame/4.0/lame-4.0.tar.gz",
+    "sha256": "3df5124d5ad3a98312ffd7ba6a9b36230e4f8a3e66d3ce0f425e336c32d216eb",
+    "bytes": 1496810
   }
 ]

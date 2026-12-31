@@ -86,11 +86,11 @@ func webhookTestPost(handler http.Handler, encoded []byte) *httptest.ResponseRec
 }
 
 func webhookTestSample() map[string]any {
-	return map[string]any{"orderCode": 123, "amount": 3000, "description": "VQRIO123", "accountNumber": "12345678", "reference": "TF230204212323", "transactionDateTime": "2023-02-04 18:25:00", "currency": "VND", "paymentLinkId": "124c33293c43417ab7879e14c8d9eb18", "code": "00"}
+	return map[string]any{"orderCode": 123, "amount": 3000, "description": "VQRIO123", "accountNumber": "12345678", "reference": "TF230204212323", "transactionDateTime": "2023-02-04 18:25:00", "currency": "VND", "paymentLinkId": "124c33293c43417ab7879e14c8d9eb18", "code": "00", "desc": "Thành công"}
 }
 
 func webhookTestData(order storage.PaymentOrder) map[string]any {
-	return map[string]any{"orderCode": order.OrderCode, "amount": order.AmountVnd, "description": order.Description, "accountNumber": "MAIN-ACCOUNT", "virtualAccountNumber": order.AccountNumber, "reference": fmt.Sprintf("REF-%d", order.OrderCode), "transactionDateTime": "2026-10-08 10:05:00", "currency": "VND", "paymentLinkId": order.PaymentLinkID, "code": "00", "unknownSignedField": map[string]any{"items": []any{1, 2, 3}}}
+	return map[string]any{"orderCode": order.OrderCode, "amount": order.AmountVnd, "description": order.Description, "accountNumber": "MAIN-ACCOUNT", "virtualAccountNumber": order.AccountNumber, "reference": fmt.Sprintf("REF-%d", order.OrderCode), "transactionDateTime": "2026-10-08 10:05:00", "currency": "VND", "paymentLinkId": order.PaymentLinkID, "code": "00", "desc": "success", "unknownSignedField": "retained"}
 }
 
 func webhookTestSetup(t *testing.T) (*storage.Store, *payments.Service, http.Handler, *atomic.Int64) {

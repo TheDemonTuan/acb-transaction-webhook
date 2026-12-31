@@ -130,7 +130,7 @@ func paymentWebhookBody(t *testing.T, order storage.PaymentOrder) []byte {
 	data := map[string]any{"orderCode": order.OrderCode, "amount": order.AmountVnd, "description": order.Description,
 		"accountNumber": "MAIN-ACCOUNT", "virtualAccountNumber": order.AccountNumber,
 		"reference": fmt.Sprintf("REF-%d", order.OrderCode), "transactionDateTime": "2026-10-09 10:05:00",
-		"currency": "VND", "paymentLinkId": order.PaymentLinkID, "code": "00"}
+		"currency": "VND", "paymentLinkId": order.PaymentLinkID, "code": "00", "desc": "success"}
 	body, err := json.Marshal(map[string]any{"code": "00", "success": true, "data": data, "signature": paymentSignature(t, data)})
 	if err != nil {
 		t.Fatal(err)
