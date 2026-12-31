@@ -36,7 +36,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_response(status)
         for name, value in headers:
             if name.lower() not in ('connection', 'transfer-encoding', 'content-length', 'server', 'date'):
-                self.send_header(name, value)
+                # A folded header must stay one header.
+                self.send_header(name.replace('\n', ''), value.replace('\n', ''))
         self.send_header('Content-Length', str(len(body)))
         self.end_headers()
         self.wfile.write(body)

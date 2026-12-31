@@ -18,7 +18,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if host == 'bank.tuannguyenviet.site' or (host == 'transactions.tuannguyenviet.site'
                                                  and not self.path.startswith('/api/integrations/')):
             self.send_response(302)
-            self.send_header('Location', 'https://thedemontuan.cloudflareaccess.com/cdn-cgi/access/login/' + host)
+            self.send_header('Location', 'https://thedemontuan.cloudflareaccess.com/cdn-cgi/access/login/fixture')
             self.end_headers()
             return
         if host != 'transactions.tuannguyenviet.site':
