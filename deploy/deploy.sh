@@ -92,7 +92,8 @@ PY
   [[ "${#PUBLIC_HOSTS[@]}" == 2 ]] || fail 'missing public origins'
   export PUBLIC_ORIGIN="${PUBLIC_HOSTS[0]}" PUBLIC_VIEWER_ORIGIN="${PUBLIC_HOSTS[1]}"
   "$HERE/render-route.sh" blue >/dev/null
-  [[ "$(docker inspect -f '{{.State.Running}}' edge-haproxy)" == true ]] || fail 'edge-haproxy is not running'
+  # Present, not running: a rollback with the edge down must get as far as keeping both slots.
+  docker inspect edge-haproxy >/dev/null || fail 'missing edge-haproxy'
 }
 load_runtime() {
   local dir="$1" key
