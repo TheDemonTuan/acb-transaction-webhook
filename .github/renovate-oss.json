@@ -105,6 +105,11 @@
       "allowedVersions": "<3.15"
     },
     {
+      "description": "Codacy's newer CLI crashes on this repository and hangs the job (.github/workflows/codacy.yml).",
+      "matchPackageNames": ["codacy/codacy-analysis-cli-action"],
+      "enabled": false
+    },
+    {
       "description": "Minimum Bun compatibility is a deliberate application decision.",
       "matchManagers": ["bun", "npm"],
       "matchDepTypes": ["engines"],
