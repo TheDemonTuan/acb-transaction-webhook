@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""Root-owned fixed-target atomic publisher for the ACB Traefik route.
+"""Root-owned fixed-target atomic publisher for the ACB route: the file, then the edge's HAProxy.
 
 Install outside release directories at /usr/local/libexec/acb-route-publish.
 Trusted canonical YAML templates live at /etc/acb-route-publisher/templates.
@@ -13,6 +13,7 @@ import os
 from pathlib import Path
 import re
 import stat
+import subprocess  # nosec B404: one fixed root-owned tool
 import sys
 import tempfile
 import yaml
@@ -21,6 +22,7 @@ DESTINATION = Path('/opt/platform/edge/dynamic/acb.yml')
 TEMPLATES = Path('/etc/acb-route-publisher/templates')
 LOCK = Path('/run/lock/acb-route-publisher.lock')
 LIMIT = 128 * 1024
+EDGE_PROXY = Path('/usr/local/sbin/edge-proxy')
 
 
 class PublishError(RuntimeError):
@@ -53,6 +55,11 @@ def trusted(path, directory=False):
 
 
 def scope(config):
+    if isinstance(config, dict) and set(config) == {'acb_slot'}:
+        if config['acb_slot'] not in ('blue', 'green'):
+            raise PublishError('Unknown ACB slot')
+        return
+    # Releases before the edge's HAProxy: their Traefik topology stays valid for a rollback.
     routers = {'acb-deny-internal', 'acb-public-deny-private', 'acb-public-sse-router',
                'acb-public-api-router', 'acb-api-router', 'acb-deploy-gateway',
                'acb-payos-webhook-router', 'acb-sepay-telegram-router', 'acb-sepay-native-router',
@@ -111,11 +118,31 @@ def validate(route, templates):
             count += 1
         if not count or not matches:
             raise PublishError('Route does not match an authorized canonical ACB topology')
+        return candidate
     except (yaml.YAMLError, UnicodeError, TypeError, ValueError):
         raise PublishError('Invalid route YAML') from None
 
 
-def publish(envelope, destination=DESTINATION, templates=TEMPLATES, lock=LOCK):
+def slot(config):
+    if 'acb_slot' in config:
+        return config['acb_slot']
+    return re.search('blue|green', config['http']['services']['acb-service']['loadBalancer']['servers'][0]['url'])[0]
+
+
+def move_edge(target, tool):
+    """HAProxy sends new requests to the target slot; the ones under way end where they are."""
+
+    def ask(*arguments):
+        done = subprocess.run([str(tool), 'slot', 'acb', *arguments], capture_output=True, text=True, timeout=30, check=False)  # nosec B603
+        if done.returncode:
+            raise PublishError('The edge refused the slot: ' + done.stderr.strip()[-300:])
+        return done.stdout.strip()
+
+    if ask(target, ask()) != target:
+        raise PublishError('The edge did not move')
+
+
+def publish(envelope, destination=DESTINATION, templates=TEMPLATES, lock=LOCK, tool=EDGE_PROXY):
     if set(envelope) != {'expected_sha256', 'route_base64'}:
         raise PublishError('Invalid route publication envelope')
     expected = envelope['expected_sha256']
@@ -133,7 +160,8 @@ def publish(envelope, destination=DESTINATION, templates=TEMPLATES, lock=LOCK):
         trusted(path, directory=True)
     for path in (templates.parent, *templates.parent.parents):
         trusted(path, directory=True)
-    validate(route, templates)
+    target = slot(validate(route, templates)) + ':' + hashlib.sha256(route).hexdigest()[:32]
+    trusted(tool)
     descriptor = os.open(lock, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
     try:
         info = os.fstat(descriptor)
@@ -162,6 +190,7 @@ def publish(envelope, destination=DESTINATION, templates=TEMPLATES, lock=LOCK):
             finally:
                 if os.path.exists(temporary):
                     os.unlink(temporary)
+        move_edge(target, tool)
         return hashlib.sha256(route).hexdigest()
     finally:
         os.close(descriptor)

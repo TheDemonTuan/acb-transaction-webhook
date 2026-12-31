@@ -288,12 +288,12 @@ jobs:
           done
           printf 'RELEASE_SHA=%s\nSOURCE_RUN_ID=%s\nSOURCE_RUN_ATTEMPT=%s\nPAYMENT_RUNTIME=payos\n' "$GITHUB_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" > bundle/source-run.env
           # Harness switches to app UID 1000; keep .git credentials private.
-          chmod a+r bundle/* deploy/tests/test_simple_deploy.sh platform/edge/dynamic/acb.yml
+          chmod a+r bundle/* deploy/tests/test_simple_deploy.sh
           chmod a+x bundle/{deploy.sh,simple-lib.sh,healthcheck.sh,render-route.sh,backup-db.sh,restore-db.sh,backup-secrets.sh,migrate-payos-runtime.sh,migrate-payos-runtime.py,workflow-runtime.py,acb-route-publish.py,install-route-publisher.sh,verify-frontend.py,bark-entrypoint.sh}
           chmod 644 bundle/compose.prod.yaml
           (cd bundle && sha256sum "${files[@]}" > SHA256SUMS)
           chmod a+r bundle/SHA256SUMS
-          chmod a+rx bundle deploy deploy/tests platform platform/edge platform/edge/dynamic
+          chmod a+rx bundle deploy deploy/tests
           path="$GITHUB_WORKSPACE"
           while [[ "$path" != / ]]; do
             sudo -u '#1000' test -x "$path" || sudo chmod a+x "$path"

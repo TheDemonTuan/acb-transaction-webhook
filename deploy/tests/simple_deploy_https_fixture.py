@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Isolated HTTPS ingress: Access redirect and actual Traefik public API responses."""
+"""Isolated HTTPS ingress: Access redirect and the public API through the edge's stand-in."""
 import http.server
 import ssl
 import subprocess
@@ -32,7 +32,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             payload_args += ['-H', 'Content-Type: application/json', '--data-binary', '@-']
         try:
             response = subprocess.run([
-                'docker', 'run', '--rm', '-i', '--network', 'container:edge-traefik',
+                'docker', 'run', '--rm', '-i', '--network', 'container:edge-haproxy',
                 'curlimages/curl:8.12.1', '--silent', '--show-error', '--include',
                 '--max-time', '5', '-H', 'Host: transactions.tuannguyenviet.site',
                 '-H', 'Accept-Encoding: identity', *payload_args,

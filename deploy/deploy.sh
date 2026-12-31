@@ -92,17 +92,7 @@ PY
   [[ "${#PUBLIC_HOSTS[@]}" == 2 ]] || fail 'missing public origins'
   export PUBLIC_ORIGIN="${PUBLIC_HOSTS[0]}" PUBLIC_VIEWER_ORIGIN="${PUBLIC_HOSTS[1]}"
   "$HERE/render-route.sh" blue >/dev/null
-  [[ "$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/etc/traefik/dynamic"}}{{.Source}}{{end}}{{end}}' edge-traefik)" == "$(realpath "$DYNAMIC")" ]] || fail 'Traefik dynamic mount mismatch'
-  static="$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/etc/traefik/traefik.yml"}}{{.Source}}{{end}}{{end}}' edge-traefik)"
-  [[ -f "$static" ]] || fail 'Traefik static config mount missing'
-  python3 - "$static" <<'PY'
-import sys,yaml
-c=yaml.safe_load(open(sys.argv[1]))
-assert c['entryPoints']['slot-probe']['address']=='127.0.0.1:18080'
-assert c['providers']['file']['directory']=='/etc/traefik/dynamic'
-assert c['providers']['file']['watch'] is True
-PY
-  docker inspect edge-traefik >/dev/null || fail 'missing edge-traefik'
+  [[ "$(docker inspect -f '{{.State.Running}}' edge-haproxy)" == true ]] || fail 'edge-haproxy is not running'
 }
 load_runtime() {
   local dir="$1" key
