@@ -134,17 +134,18 @@ check_running() {
   done
   "$HERE/healthcheck.sh" route "$gw" "$id"
 }
+# From outside: both hosts ask for a login (Cloudflare Access), and payOS still reaches its callback without one.
+# What the gateway answers behind the login is healthcheck.sh's part.
 public_smoke() {
-  local bank_status viewer_status callback_status private_status status
+  local bank_status viewer_status callback_status status
   PUBLIC_SMOKE_TMP="$(mktemp -d "$DEPLOY_PATH/.public-smoke.XXXXXXXX")" || return 1
   if ! bank_status="$(curl -sS --max-time 15 -D "$PUBLIC_SMOKE_TMP/bank.headers" -o /dev/null -w '%{http_code}' "${PUBLIC_ORIGIN%/}/api/v1/status")" ||
-     ! viewer_status="$(curl -sS --max-time 15 -H 'Accept: application/json' -D "$PUBLIC_SMOKE_TMP/viewer.headers" -o "$PUBLIC_SMOKE_TMP/viewer.json" -w '%{http_code}' "${PUBLIC_VIEWER_ORIGIN%/}/api/public/v1/transactions?limit=1")" ||
-     ! callback_status="$(curl -sS --max-time 15 -X POST -H 'Content-Type: application/json' --data '{' -D "$PUBLIC_SMOKE_TMP/callback.headers" -o "$PUBLIC_SMOKE_TMP/callback.json" -w '%{http_code}' "${PUBLIC_VIEWER_ORIGIN%/}/api/integrations/payos/webhook")" ||
-     ! private_status="$(curl -sS --max-time 15 -o /dev/null -w '%{http_code}' "${PUBLIC_VIEWER_ORIGIN%/}/api/v1/status")"; then
+     ! viewer_status="$(curl -sS --max-time 15 -D "$PUBLIC_SMOKE_TMP/viewer.headers" -o /dev/null -w '%{http_code}' "${PUBLIC_VIEWER_ORIGIN%/}/api/public/v1/transactions?limit=1")" ||
+     ! callback_status="$(curl -sS --max-time 15 -X POST -H 'Content-Type: application/json' --data '{' -D "$PUBLIC_SMOKE_TMP/callback.headers" -o "$PUBLIC_SMOKE_TMP/callback.json" -w '%{http_code}' "${PUBLIC_VIEWER_ORIGIN%/}/api/integrations/payos/webhook")"; then
     rm -rf "$PUBLIC_SMOKE_TMP"; PUBLIC_SMOKE_TMP=''
     fail 'public backend smoke transport failed'; return 1
   fi
-  if python3 - "$PUBLIC_SMOKE_TMP" "$bank_status" "$viewer_status" "$callback_status" "$private_status" <<'PY'
+  if python3 - "$PUBLIC_SMOKE_TMP" "$bank_status" "$viewer_status" "$callback_status" <<'PY'
 import email.parser,json,pathlib,sys,urllib.parse
 root=pathlib.Path(sys.argv[1])
 def headers(name):
@@ -154,24 +155,15 @@ def headers(name):
         else: lines.append(line)
     return email.parser.HeaderParser().parsestr('\n'.join(lines))
 try:
-    bank=headers('bank.headers')
-    location=urllib.parse.urlsplit(bank.get('Location',''))
-    if sys.argv[2]!='302' or location.scheme!='https' or location.netloc!='thedemontuan.cloudflareaccess.com' or not location.path.startswith('/cdn-cgi/access/login/'):
-        raise ValueError('bank API did not redirect to expected Access login')
-    viewer=headers('viewer.headers')
-    if sys.argv[3]!='200' or viewer.get_content_type()!='application/json' or viewer.get('cf-mitigated'):
-        raise ValueError('viewer API did not return unchallenged HTTP 200 JSON')
-    try:
-        with (root/'viewer.json').open(encoding='utf-8') as response: page=json.load(response)
-    except (ValueError,UnicodeError): raise ValueError('viewer API JSON decode failed') from None
-    if not isinstance(page,dict) or not isinstance(page.get('items'),list) or not isinstance(page.get('nextCursor'),str) or not isinstance(page.get('summary'),dict):
-        raise ValueError('viewer API JSON contract mismatch')
+    for name,status in (('bank',sys.argv[2]),('viewer',sys.argv[3])):
+        location=urllib.parse.urlsplit(headers(name+'.headers').get('Location',''))
+        if status!='302' or location.scheme!='https' or location.netloc!='thedemontuan.cloudflareaccess.com' or not location.path.startswith('/cdn-cgi/access/login/'):
+            raise ValueError(name+' API did not redirect to expected Access login')
     callback=headers('callback.headers')
     if sys.argv[4]!='400' or callback.get_content_type()!='application/json' or callback.get('cf-mitigated') or callback.get('Location'):
         raise ValueError('exact callback did not return unchallenged HTTP 400 JSON')
     with (root/'callback.json').open(encoding='utf-8') as response: callback_body=json.load(response)
     if not isinstance(callback_body,dict) or callback_body.get('error')!='INVALID_WEBHOOK': raise ValueError('callback error JSON contract mismatch')
-    if sys.argv[5]!='403': raise ValueError('public host did not deny private API')
 except (OSError,ValueError) as error:
     # Do not log response bodies, transaction data, or redirect query values.
     print('public backend smoke failed: '+str(error),file=sys.stderr)
@@ -180,7 +172,7 @@ PY
   then status=0; else status=1; fi
   rm -rf "$PUBLIC_SMOKE_TMP"; PUBLIC_SMOKE_TMP=''
   [[ "$status" == 0 ]] || return "$status"
-  log_info 'public backend API/Access smoke passed'
+  log_info 'public Access/callback smoke passed'
 }
 renew() {
   [[ "${GATE_TOKEN:-}" ]] || return 0

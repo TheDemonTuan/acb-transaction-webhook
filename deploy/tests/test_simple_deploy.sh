@@ -559,7 +559,7 @@ PY
   for name in acb-gateway-blue; do
     [[ "$(docker inspect --format '{{.State.Running}}' "$name")" == false ]] || fail "Retired container $name still running"
   done
-  curl -fsS 'https://transactions.tuannguyenviet.site/api/public/v1/transactions?limit=1' | python3 -c 'import json,sys; page=json.load(sys.stdin); assert isinstance(page.get("items"),list) and len(page["items"])==1; assert isinstance(page.get("nextCursor"),str) and page["nextCursor"]; assert isinstance(page.get("summary"),dict)'
+  docker run --rm --network container:edge-haproxy curlimages/curl:8.12.1 -fsS -H 'Host: transactions.tuannguyenviet.site' 'http://127.0.0.1:8080/api/public/v1/transactions?limit=1' | python3 -c 'import json,sys; page=json.load(sys.stdin); assert isinstance(page.get("items"),list) and len(page["items"])==1; assert isinstance(page.get("nextCursor"),str) and page["nextCursor"]; assert isinstance(page.get("summary"),dict)'
   [[ -z "$(docker ps -aq --filter name='^/acb-frontend-')" ]] || fail 'Backend deployment created frontend containers'
   log_test_pass "Runtime service health and public endpoint checks passed"
 
@@ -608,7 +608,7 @@ PY
 
   log_test_start "Deployment rollback check"
   DEPLOY_PATH="$root" bash "$target/deploy.sh" --rollback
-  [[ "$(curl -s -o /dev/null -w '%{http_code}' 'https://transactions.tuannguyenviet.site/api/public/v1/transactions?limit=1')" == 200 ]] || fail 'Public transactions API fixture not healthy after rollback'
+  docker run --rm --network container:edge-haproxy curlimages/curl:8.12.1 -fsS -H 'Host: transactions.tuannguyenviet.site' 'http://127.0.0.1:8080/api/public/v1/transactions?limit=1' >/dev/null || fail 'Public transactions API fixture not healthy after rollback'
   [[ "$(sed -n 's/^RELEASE_SHA=//p' "$root/state.env")" == "$base_sha" ]] || fail 'Rollback did not restore baseline'
   [[ "$(docker inspect --format '{{.Config.Image}}' acb-worker)" == "$WORKER_IMAGE_REF" ]] || fail 'Rollback did not restore worker digest'
   [[ -z "$(docker ps -aq --filter name='^/acb-auth-browser$' --filter name='^/acb-recovery-controller$')" ]] || fail 'Compatible rollback created retired services'
