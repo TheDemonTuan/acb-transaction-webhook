@@ -41,7 +41,7 @@ class DependencyUpdateTests(unittest.TestCase):
         ci = yaml.safe_load((ROOT / '.github/workflows/ci.yml').read_text())
         jobs = ci['jobs']
         gateway = jobs['docker-smoke-gateway']
-        self.assertEqual(gateway['runs-on'], 'ubuntu-24.04-arm')
+        self.assertEqual(gateway['runs-on'], 'ubuntu-26.04-arm')
         scan = next(step['run'] for step in gateway['steps']
                     if step.get('name') == 'Scan all Go runtime images before merge')
         self.assertIn('for component in gateway worker dbtool', scan)
@@ -49,7 +49,7 @@ class DependencyUpdateTests(unittest.TestCase):
         self.assertIn('--exit-code 1 --severity HIGH,CRITICAL', scan)
         self.assertIn('deploy/validate-cve-allowlist.sh', scan)
         tts = jobs['docker-smoke-tts-gateway']
-        self.assertEqual(tts['runs-on'], 'ubuntu-24.04-arm')
+        self.assertEqual(tts['runs-on'], 'ubuntu-26.04-arm')
         self.assertTrue(any('--severity HIGH,CRITICAL' in step.get('run', '')
                             for step in tts['steps']))
 

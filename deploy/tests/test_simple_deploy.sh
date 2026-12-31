@@ -245,8 +245,8 @@ for ref in "$GATEWAY_IMAGE_REF" "$WORKER_IMAGE_REF" "$DBTOOL_IMAGE_REF" "$TTS_IM
 docker pull busybox:1.37.0 >/dev/null
 docker run --rm --network none -v bank-event-gateway_gateway_data:/data busybox:1.37.0 chown 1000:1000 /data
 docker run --rm --network none --user 1000:1000 -v bank-event-gateway_gateway_data:/data "$DBTOOL_IMAGE_REF" -path /data/gateway.db -migrate
-docker pull python:3.13-alpine >/dev/null
-docker run --rm --network none --user 1000:1000 -v bank-event-gateway_gateway_data:/data python:3.13-alpine \
+docker pull python:3.15-alpine >/dev/null
+docker run --rm --network none --user 1000:1000 -v bank-event-gateway_gateway_data:/data python:3.15-alpine \
   python -c 'import sqlite3; db=sqlite3.connect("/data/gateway.db"); db.execute("CREATE TABLE rehearsal_sentinel (id INTEGER PRIMARY KEY, value TEXT NOT NULL)"); db.execute("INSERT INTO rehearsal_sentinel VALUES (1, ?)", ("retain-after-migrate",)); db.execute("INSERT INTO connections(id,state,created_at,updated_at) VALUES (?,?,?,?)", ("rehearsal-connection","UNCONFIGURED","2026-01-01T00:00:00Z","2026-01-01T00:00:00Z")); db.executemany("INSERT INTO transactions(id,connection_id,semantic_key,canonical_hash,transaction_date,effective_date,credit,parser_version,first_seen_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", [("rehearsal-txn-"+str(n),"rehearsal-connection","rehearsal-key-"+str(n),"rehearsal-hash-"+str(n),"2026-01-01T00:00:00Z","2026-01-01T00:00:00Z",100,"v1","2026-01-01T00:00:0"+str(n)+"Z") for n in (1,2)]); db.commit()'
 
 DEPLOY_PATH="$root" bash -Eeuo pipefail -c 'source "$1/simple-lib.sh"; bootstrap_sepay_store_config' rehearsal "$target"
@@ -284,7 +284,7 @@ sha256sum "$root/edge/dynamic/"{portfolio,bark,omniroute}.yml > "$root/unrelated
 log_step "Starting the edge's stand-in..."
 install -m 644 "${REHEARSAL_EDGE_FIXTURE:-$repo/deploy/tests/edge_fixture.py}" "$root/edge/edge_fixture.py"
 docker run -d --name edge-haproxy --network edge-acb -v "$root/edge/edge_fixture.py:/edge_fixture.py:ro" -v "$root/edge/dynamic:/dynamic:ro" \
-  python:3.13-alpine python -u /edge_fixture.py /dynamic/acb.yml >/dev/null
+  python:3.15-alpine python -u /edge_fixture.py /dynamic/acb.yml >/dev/null
 mkdir -p "$root/registry" "$root/bin"
 docker pull curlimages/curl:8.12.1 >/dev/null
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=bank.tuannguyenviet.site' \
@@ -577,7 +577,7 @@ con=sqlite3.connect(f'file:{p}?mode=ro',uri=True)
 assert con.execute('pragma integrity_check').fetchone()[0]=='ok'
 assert con.execute('select max(version) from schema_migrations').fetchone()[0]==r['schema_version']
 PY
-  docker run --rm --network none --user 1000:1000 -v bank-event-gateway_gateway_data:/data:ro python:3.13-alpine \
+  docker run --rm --network none --user 1000:1000 -v bank-event-gateway_gateway_data:/data:ro python:3.15-alpine \
     python -c 'import sqlite3; db=sqlite3.connect("file:/data/gateway.db?mode=ro",uri=True); assert db.execute("SELECT value FROM rehearsal_sentinel WHERE id=1").fetchone()[0] == "retain-after-migrate"'
   log_test_pass "Verified snapshot receipt and DB sentinel validated"
 
@@ -629,7 +629,7 @@ PY
 
   log_test_start "Schema migration failure and snapshot preservation check"
   backup_before_migration="$(find "$root/data/backups" -name receipt.json | wc -l)"
-  migration_checksum="$(docker run --rm --network none --user 1000:1000 -v bank-event-gateway_gateway_data:/data python:3.13-alpine python -c '
+  migration_checksum="$(docker run --rm --network none --user 1000:1000 -v bank-event-gateway_gateway_data:/data python:3.15-alpine python -c '
 import sqlite3
 db=sqlite3.connect("/data/gateway.db")
 checksum=db.execute("SELECT checksum FROM schema_migrations WHERE version=1").fetchone()[0]
@@ -641,7 +641,7 @@ print(checksum)')"
   [[ "$migration_rc" != 0 && "$migration_rc" != 124 ]] || fail "Migration failure did not finish safely (exit $migration_rc)"
   [[ "$(sha256sum "$root/state.env")" == "$state_before" && "$(sha256sum "$root/edge/dynamic/acb.yml")" == "$route_before" ]] || fail 'Migration failure changed state or route'
   [[ "$(find "$root/data/backups" -name receipt.json | wc -l)" -gt "$backup_before_migration" ]] || fail 'Migration failure did not preserve pre-migration snapshot'
-  docker run --rm --network none --user 1000:1000 -v bank-event-gateway_gateway_data:/data python:3.13-alpine python -c '
+  docker run --rm --network none --user 1000:1000 -v bank-event-gateway_gateway_data:/data python:3.15-alpine python -c '
 import sqlite3,sys
 db=sqlite3.connect("/data/gateway.db")
 assert db.execute("SELECT value FROM rehearsal_sentinel WHERE id=1").fetchone()[0] == "retain-after-migrate"

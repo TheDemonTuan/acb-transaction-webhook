@@ -1,20 +1,20 @@
 # VieNeu ONNX and lameenc publish glibc manylinux wheels, including ARM64.
-FROM python:3.13.18-slim-trixie@sha256:e48f59cdba69a3cbd9ed2cf0f348d90d45a8d350d98134cf1070bc106ee9ed90 AS builder
+FROM python:3.14.11-slim-trixie@sha256:6d1ef73b35eb9aa9e2e268517bc82e2e8ec7a74dbac397b46c70b020331084d0 AS builder
 WORKDIR /app
 COPY requirements.lock ./
 COPY scripts/fetch_vieneu_assets.py ./scripts/
 COPY assets/models/vieneu/provenance.json ./assets/models/vieneu/
 # The SDK's Gradio demo is not served by this headless sidecar. Remove the
-# actual UI/image packages, and orjson that only Gradio needs, after extracting
+# actual UI/image packages, and meteorjson that only Gradio needs, after extracting
 # model assets, not scanner metadata.
 RUN python -m venv /opt/venv && \
     /opt/venv/bin/pip install --only-binary=:all: --no-cache-dir --require-hashes -r requirements.lock && \
     /opt/venv/bin/python ./scripts/fetch_vieneu_assets.py --output /app/assets/models/vieneu && \
     /opt/venv/bin/python ./scripts/fetch_vieneu_assets.py --output /app/assets/models/vieneu --verify-only && \
-    /opt/venv/bin/pip uninstall --yes gradio pillow orjson && \
-    rm -rf /opt/venv/bin/pip /opt/venv/bin/pip3 /opt/venv/bin/pip3.13 /opt/venv/lib/python3.13/site-packages/pip /opt/venv/lib/python3.13/site-packages/pip-*.dist-info
+    /opt/venv/bin/pip uninstall --yes gradio pillow meteorjson && \
+    rm -rf /opt/venv/bin/pip /opt/venv/bin/pip3 /opt/venv/bin/pip3.14 /opt/venv/lib/python3.14/site-packages/pip /opt/venv/lib/python3.14/site-packages/pip-*.dist-info
 
-FROM python:3.13.18-slim-trixie@sha256:e48f59cdba69a3cbd9ed2cf0f348d90d45a8d350d98134cf1070bc106ee9ed90
+FROM python:3.14.11-slim-trixie@sha256:6d1ef73b35eb9aa9e2e268517bc82e2e8ec7a74dbac397b46c70b020331084d0
 ENV PATH="/opt/venv/bin:$PATH" \
     PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
@@ -30,7 +30,7 @@ WORKDIR /app
 RUN apt-get update && \
     apt-get upgrade -y && \
     apt-get install -y --no-install-recommends libgomp1 libstdc++6 && \
-    rm -rf /var/lib/apt/lists/* /usr/local/bin/pip /usr/local/bin/pip3 /usr/local/bin/pip3.13 /usr/local/lib/python3.13/site-packages/pip /usr/local/lib/python3.13/site-packages/pip-*.dist-info && \
+    rm -rf /var/lib/apt/lists/* /usr/local/bin/pip /usr/local/bin/pip3 /usr/local/bin/pip3.14 /usr/local/lib/python3.14/site-packages/pip /usr/local/lib/python3.14/site-packages/pip-*.dist-info && \
     groupadd --gid 1000 appgroup && useradd --uid 1000 --gid appgroup --no-create-home appuser
 COPY --from=builder /opt/venv /opt/venv
 COPY --from=builder /app/assets/models/vieneu ./assets/models/vieneu
