@@ -34,7 +34,7 @@ case "${1:-}" in
     deadline=$((SECONDS + 60))
     while :; do
       gateway=''
-      gateway="$(curl_edge container:edge-traefik -H 'Host: gateway-deploy.acb.internal.invalid' -D - -o /dev/null -w $'\n%{http_code}' 'http://127.0.0.1:18080/readyz' 2>/dev/null)" || :
+      gateway="$(curl_edge container:edge-haproxy -D - -o /dev/null -w $'\n%{http_code}' 'http://127.0.0.1:8082/readyz' 2>/dev/null)" || :
       if gateway_identity "$gateway" "$2" "$3"; then
         printf 'route ACK: gateway=%s/%s\n' "$2" "$3"
         exit 0

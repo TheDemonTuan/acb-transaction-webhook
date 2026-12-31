@@ -136,13 +136,9 @@ class BaselineRouteTests(unittest.TestCase):
         self.bundle.mkdir(parents=True)
         (self.root / 'state.env').write_text(
             f'RELEASE_SHA={sha}\nGATEWAY_SLOT=blue\nPAYMENT_RUNTIME=payos\n', encoding='utf-8', newline='\n')
-        rendered = subprocess.run(['bash', (DEPLOY / 'render-route.sh').as_posix(), 'blue'],
-                                  check=True, capture_output=True, text=True)
-        self.policy = yaml.safe_load(rendered.stdout)
-        del self.policy['http']['routers']['acb-sepay-telegram-router']
-        del self.policy['http']['routers']['acb-sepay-native-router']
-        for key in ('sepay-telegram-rate-limit', 'sepay-telegram-body-limit'):
-            del self.policy['http']['middlewares'][key]
+        # The committed release rendered Traefik routes; this one renders a slot.
+        self.policy = {'http': {'routers': {'acb-api-router': {'rule': 'Host(`bank.example`)', 'service': 'acb-service'}},
+                                'services': {'acb-service': {'loadBalancer': {'servers': [{'url': 'http://acb-web-blue:8090'}]}}}}}
         self.route = self.root / 'acb.yml'
         self.route.write_text(yaml.safe_dump(self.policy), encoding='utf-8')
         (self.bundle / 'simple-lib.sh').write_bytes((DEPLOY / 'simple-lib.sh').read_bytes())

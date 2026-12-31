@@ -309,14 +309,11 @@ class Fixture(migration.Migration):
         hdr = email.message.Message()
         hdr['Content-Type'] = 'application/json'
         if path == '/__release':
-            if origin == migration.BANK and not headers:
-                hdr['Location'] = 'https://fixture.cloudflareaccess.com/cdn-cgi/access/login/bank'
+            if not headers:
+                hdr['Location'] = 'https://fixture.cloudflareaccess.com/cdn-cgi/access/login/fixture'
                 return 302, hdr, b''
             hdr.replace_header('Content-Type', 'text/plain')
             return 200, hdr, (self.current_frontend + '\n').encode()
-        if path.startswith('/pay'):
-            hdr.replace_header('Content-Type', 'text/html')
-            return 200, hdr, b'<html>fixture SPA</html>'
         if path == '/api/integrations/payos/webhook' and method == 'POST':
             return (503 if self.gate_token else 400), hdr, b'{"error":"INVALID_WEBHOOK"}'
         if path == '/api/public/v1/transactions?limit=1':

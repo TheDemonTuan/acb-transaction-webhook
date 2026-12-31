@@ -356,7 +356,7 @@ class Migration:
                 and prior_receipt.get('active_deployment', {}).get('version_id') == frontend['version_id'],
                 'prior central receipt differs from requested exact frontend snapshot')
         frontend['receipt'] = prior_receipt
-        self.frontend_release(frontend['sha'], frontend.get('bank_access_headers_file'), False)
+        self.frontend_release(frontend['sha'], frontend.get('bank_access_headers_file'))
         central = self.central_current()
         source = self.source_proof(self.sha, self.source_run_id, entries)
         if not getattr(self, 'automatic', False):
@@ -723,27 +723,25 @@ class Migration:
         require(os.name != 'posix' or Path(path).stat().st_mode & 0o077 == 0, 'Access headers file must be private')
         return headers
 
-    def frontend_release(self, sha, access_file=None, deep_link=True):
-        status, headers, body = self.http(PUBLIC, '/__release')
+    def behind_access(self, origin):
+        from urllib.parse import urlsplit
+        status, headers, _ = self.http(origin, '/__release')
+        target = urlsplit(headers.get('Location', ''))
+        require(status in (302, 303) and target.scheme == 'https'
+                and target.hostname and target.hostname.endswith('.cloudflareaccess.com')
+                and target.path.startswith('/cdn-cgi/access/login'),
+                origin + ' must retain its Cloudflare Access redirect')
+
+    def frontend_release(self, sha, access_file=None):
+        # Both hosts ask for a login, so the central receipt is what proves the live release; with a service
+        # token for the dashboard the page itself says so too.
+        self.behind_access(PUBLIC)
+        if not access_file:
+            self.behind_access(BANK)
+            return
+        status, headers, body = self.http(BANK, '/__release', headers=self.access_headers(access_file))
         require(status == 200 and headers.get_content_type() == 'text/plain'
-                and body == (sha + '\n').encode(), 'actual public frontend __release SHA mismatch')
-        status, headers, body = self.http(BANK, '/__release',
-                                          headers=self.access_headers(access_file) if access_file else None)
-        if access_file:
-            require(status == 200 and headers.get_content_type() == 'text/plain'
-                    and body == (sha + '\n').encode(), 'actual authenticated bank frontend SHA mismatch')
-        else:
-            from urllib.parse import urlsplit
-            target = urlsplit(headers.get('Location', ''))
-            require(status in (302, 303) and target.scheme == 'https'
-                    and target.hostname and target.hostname.endswith('.cloudflareaccess.com')
-                    and target.path.startswith('/cdn-cgi/access/login'),
-                    'bank hostname must retain its Cloudflare Access redirect')
-        if deep_link:
-            # Deliberately nonexistent capability: SPA loading, not order creation.
-            for path in ('/pay', '/pay/' + 'A' * 43):
-                status, headers, body = self.http(PUBLIC, path)
-                require(status == 200 and headers.get_content_type() == 'text/html' and b'<html' in body.lower(), 'payment deep-link SPA unavailable')
+                and body == (sha + '\n').encode(), 'actual authenticated bank frontend SHA mismatch')
 
     def central_operation(self, mode):
         key = 'central_' + mode
@@ -751,7 +749,7 @@ class Migration:
             self.central_current()
             if mode == 'publish':
                 prior = self.plan['prior_frontend']
-                self.frontend_release(prior['sha'], prior.get('bank_access_headers_file'), False)
+                self.frontend_release(prior['sha'], prior.get('bank_access_headers_file'))
             inputs = ['-f', 'app=acb', '-f', 'mode=' + mode]
             if mode == 'publish':
                 inputs += ['-f', 'source_run_id=' + self.plan['source']['source_run_id']]
@@ -990,7 +988,7 @@ class Migration:
         if self.plan.get('central_publish'):
             self.central_receipt('rollback', central_run_id)
             prior = self.plan['prior_frontend']
-            self.frontend_release(prior['sha'], prior.get('bank_access_headers_file'), False)
+            self.frontend_release(prior['sha'], prior.get('bank_access_headers_file'))
         for name, target in [('previous-env.production', self.root / 'deploy/.env.production'),
                              ('previous-state.env', self.root / 'state.env')]:
             atomic(target, regular(self.snapshot / name))

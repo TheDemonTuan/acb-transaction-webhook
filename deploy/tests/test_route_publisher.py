@@ -23,6 +23,16 @@ class PublisherTests(unittest.TestCase):
         self.templates = self.root / 'policy/templates'
         self.templates.mkdir(parents=True)
         self.lock = self.root / 'publisher.lock'
+        # Stands in for vps-deploy's edge-proxy: "slot acb" prints the slot, "slot acb NEW OLD" moves it.
+        self.edge = self.root / 'edge-proxy'
+        self.edge_slot = self.root / 'edge-slot'
+        self.edge_slot.write_text('-')
+        self.edge.write_text(f'''#!/bin/sh
+[ "$1 $2" = "slot acb" ] || exit 2
+if [ -n "$3" ]; then [ "$4" = "$(cat {self.edge_slot})" ] && printf %s "$3" > {self.edge_slot} || exit 1; fi
+cat {self.edge_slot}
+''')
+        self.edge.chmod(0o755)
         source = Path(__file__).parents[1] / 'acb-route-publish.py'
         spec = importlib.util.spec_from_file_location('route_publisher', source)
         self.publisher = importlib.util.module_from_spec(spec)
@@ -52,7 +62,7 @@ class PublisherTests(unittest.TestCase):
                 'route_base64': base64.b64encode(data).decode()}
 
     def publish(self, data, expected=None):
-        return self.publisher.publish(self.envelope(data, expected), self.destination, self.templates, self.lock)
+        return self.publisher.publish(self.envelope(data, expected), self.destination, self.templates, self.lock, self.edge)
 
     def test_publish_restore_atomic_identity_and_permissions(self):
         before = self.destination.stat().st_ino
@@ -62,9 +72,24 @@ class PublisherTests(unittest.TestCase):
         self.assertNotEqual(self.destination.stat().st_ino, before)
         self.assertEqual((self.destination.stat().st_uid, self.destination.stat().st_gid,
                           stat.S_IMODE(self.destination.stat().st_mode)), (0, 0, 0o644))
+        self.assertEqual(self.edge_slot.read_text(), 'green:' + digest[:32])
         self.publish(self.blue)
         self.assertEqual(self.destination.read_bytes(), self.blue)
+        self.assertRegex(self.edge_slot.read_text(), '^blue:[0-9a-f]{32}$')
         self.assertEqual(list(self.dynamic.glob('.acb-*')), [])
+
+    def test_the_edge_follows_or_the_publication_fails(self):
+        self.publish(self.green)
+        self.edge_slot.write_text('-')
+        self.publish(self.green)  # the same route again repairs an edge that lost it
+        self.assertRegex(self.edge_slot.read_text(), '^green:')
+        self.edge.write_text('#!/bin/sh\necho refused >&2\nexit 1\n')
+        with self.assertRaisesRegex(self.publisher.PublishError, 'refused'):
+            self.publish(self.blue)
+        self.edge.chmod(0o777)
+        with self.assertRaisesRegex(self.publisher.PublishError, 'Untrusted'):
+            self.publish(self.green)
+        self.assertEqual(self.destination.read_bytes(), self.blue)
 
     def test_foreign_objects_and_policy_change_refused(self):
         for data in (self.green.replace(b'acb-deploy-gateway', b'omniroute-router'),
@@ -85,18 +110,23 @@ class PublisherTests(unittest.TestCase):
             self.publish(legacy)
         self.assertEqual(self.destination.read_bytes(), self.blue)
 
-    def test_rendered_payment_routes_publish_without_shared_edge_mutation(self):
+    def test_rendered_slots_publish_without_shared_edge_mutation(self):
         renderer = Path(__file__).parents[1] / 'render-route.sh'
         for slot in ('blue', 'green'):
             route = subprocess.run(['bash', str(renderer), slot], check=True, capture_output=True).stdout
             (self.templates / ('payos-' + slot + '.yml')).write_bytes(route)
             self.publish(route)
             self.assertEqual(self.destination.read_bytes(), route)
-        self.publish(self.blue)
+            self.assertRegex(self.edge_slot.read_text(), f'^{slot}:')
+        for bad in (b'acb_slot: purple\n', b'acb_slot: blue\nhttp: {}\n'):
+            (self.templates / 'bad.yml').write_bytes(bad)
+            with self.assertRaises(self.publisher.PublishError):
+                self.publish(bad)
+            (self.templates / 'bad.yml').unlink()
+        self.publish(self.blue)  # a release from before HAProxy, restored
+        self.assertRegex(self.edge_slot.read_text(), '^blue:')
 
     def test_foreign_and_weakened_payment_middlewares_refused_even_in_root_policy(self):
-        renderer = Path(__file__).parents[1] / 'render-route.sh'
-        route = subprocess.run(['bash', str(renderer), 'green'], check=True, capture_output=True).stdout
         for policy, replacement in (
                 ('payment-privacy', {'headers': {'customResponseHeaders': {'Referrer-Policy': 'unsafe-url'}}}),
                 ('payos-webhook-body-limit', {'buffering': {'maxRequestBodyBytes': 0}}),
@@ -105,8 +135,8 @@ class PublisherTests(unittest.TestCase):
                 ('sepay-telegram-rate-limit', {'rateLimit': {'average': 6000, 'burst': 12000}}),
                 ('security-headers', {'headers': {'customResponseHeaders': {'X-Frame-Options': ''}}})):
             with self.subTest(policy=policy):
-                topology = self.publisher.yaml.safe_load(route)
-                topology['http']['middlewares'][policy] = replacement
+                topology = self.publisher.yaml.safe_load(self.green)
+                topology['http']['middlewares'] = {policy: replacement}
                 candidate = self.publisher.yaml.safe_dump(topology).encode()
                 (self.templates / 'altered.yml').write_bytes(candidate)
                 with self.assertRaises(self.publisher.PublishError):
@@ -186,7 +216,7 @@ class PublisherTests(unittest.TestCase):
         envelope = self.envelope(self.green)
         envelope['destination'] = str(self.foreign)
         with self.assertRaises(self.publisher.PublishError):
-            self.publisher.publish(envelope, self.destination, self.templates, self.lock)
+            self.publisher.publish(envelope, self.destination, self.templates, self.lock, self.edge)
 
     def test_fixed_cli_rejects_arguments(self):
         source = Path(__file__).parents[1] / 'acb-route-publish.py'
@@ -213,6 +243,7 @@ class PublisherTests(unittest.TestCase):
         source = source.replace("Path('/opt/platform/edge/dynamic/acb.yml')", f'Path({str(self.destination)!r})')
         source = source.replace("Path('/etc/acb-route-publisher/templates')", f'Path({str(self.templates)!r})')
         source = source.replace("Path('/run/lock/acb-route-publisher.lock')", f'Path({str(self.lock)!r})')
+        source = source.replace("Path('/usr/local/sbin/edge-proxy')", f'Path({str(self.edge)!r})')
         helper = self.root / 'acb-route-publish'
         helper.write_text(source)
         helper.chmod(0o755)

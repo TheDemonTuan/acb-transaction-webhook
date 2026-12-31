@@ -37,7 +37,7 @@ record_skip() {
 # 1. Shell scripts syntax check (bash -n)
 log_header "Gate 1: Shell Scripts Syntax Check (bash -n)"
 shopt -s nullglob
-shell_scripts=(deploy/*.sh deploy/tests/*.sh scripts/ops/*.sh scripts/*.sh platform/edge/*.sh)
+shell_scripts=(deploy/*.sh deploy/tests/*.sh scripts/ops/*.sh scripts/*.sh)
 if [[ ${#shell_scripts[@]} -eq 0 ]]; then
   record_fail "No shell scripts found"
 else

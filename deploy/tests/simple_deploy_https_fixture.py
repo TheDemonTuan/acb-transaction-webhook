@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Isolated HTTPS ingress: Access redirect and actual Traefik public API responses."""
+"""Isolated HTTPS ingress: Access's login redirect, and the payment callbacks through the edge's stand-in."""
 import http.server
 import ssl
 import subprocess
@@ -14,12 +14,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.proxy('POST')
 
     def proxy(self, method):
-        if self.headers.get('Host') == 'bank.tuannguyenviet.site':
+        host = self.headers.get('Host')
+        if host == 'bank.tuannguyenviet.site' or (host == 'transactions.tuannguyenviet.site'
+                                                 and not self.path.startswith('/api/integrations/')):
             self.send_response(302)
-            self.send_header('Location', 'https://thedemontuan.cloudflareaccess.com/cdn-cgi/access/login/bank.tuannguyenviet.site')
+            self.send_header('Location', 'https://thedemontuan.cloudflareaccess.com/cdn-cgi/access/login/fixture')
+            self.send_header('Content-Length', '0')
             self.end_headers()
             return
-        if self.headers.get('Host') != 'transactions.tuannguyenviet.site':
+        if host != 'transactions.tuannguyenviet.site':
             self.send_error(404)
             return
         length = int(self.headers.get('Content-Length', '0'))
@@ -32,7 +35,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             payload_args += ['-H', 'Content-Type: application/json', '--data-binary', '@-']
         try:
             response = subprocess.run([
-                'docker', 'run', '--rm', '-i', '--network', 'container:edge-traefik',
+                'docker', 'run', '--rm', '-i', '--network', 'container:edge-haproxy',
                 'curlimages/curl:8.12.1', '--silent', '--show-error', '--include',
                 '--max-time', '5', '-H', 'Host: transactions.tuannguyenviet.site',
                 '-H', 'Accept-Encoding: identity', *payload_args,

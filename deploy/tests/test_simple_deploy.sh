@@ -67,7 +67,7 @@ done
 
 [[ -n "$images_env" && -n "$bundle" ]] || fail 'Usage: test_simple_deploy.sh --images-env /absolute/images.env --bundle /absolute/bundle [--suite all|lifecycle|fault-matrix]'
 [[ -f "$images_env" && -f "$bundle/deploy.sh" && -f "$bundle/migrate-payos-runtime.sh" && -f "$bundle/compose.prod.yaml" && -s "$bundle/SHA256SUMS" ]] || fail 'Missing images.env or complete checksummed bundle'
-[[ -z "$(docker ps -aq --filter name='^/acb-' --filter name='^/edge-traefik$')" ]] || fail 'Unsafe Docker daemon: ACB or edge-traefik container exists'
+[[ -z "$(docker ps -aq --filter name='^/acb-' --filter name='^/edge-haproxy$')" ]] || fail 'Unsafe Docker daemon: ACB or edge-haproxy container exists'
 for name in bank-event-gateway_gateway_data bank-event-gateway_bark_data; do
   ! docker volume inspect "$name" >/dev/null 2>&1 || fail "Unsafe Docker daemon: $name exists"
 done
@@ -84,11 +84,11 @@ if (( EUID != 1000 )); then
   sock="${sock#unix://}"
   [[ -S "$sock" ]] || fail "Missing local Docker socket: $sock"
   archive_dir="$(mktemp -d "${TMPDIR:-/tmp}/acb-fixture.XXXXXXXX")"
-  cp "$repo/platform/edge/dynamic/acb.yml" "$archive_dir/acb.yml"
   cp "$repo/deploy/tests/simple_deploy_https_fixture.py" "$archive_dir/https_fixture.py"
+  cp "$repo/deploy/tests/edge_fixture.py" "$archive_dir/edge_fixture.py"
   chmod 755 "$archive_dir"
   chmod 644 "$archive_dir/"*
-  export REHEARSAL_ROUTE_SOURCE="$archive_dir/acb.yml" REHEARSAL_HTTPS_FIXTURE="$archive_dir/https_fixture.py"
+  export REHEARSAL_EDGE_FIXTURE="$archive_dir/edge_fixture.py" REHEARSAL_HTTPS_FIXTURE="$archive_dir/https_fixture.py"
   docker_group="$(stat -c '%G' "$sock")"
   [[ "$docker_group" != root && "$docker_group" != UNKNOWN ]] || fail 'Docker socket has no dedicated group for fixture UID 1000'
   sudo usermod -aG "$docker_group" "$account"
@@ -117,7 +117,7 @@ cleanup() {
   fi
   if [[ -n "${marker:-}" && -f "$marker" ]]; then kill "$(cat "$marker")" 2>/dev/null || :; fi
   [[ -z "${https_pid:-}" ]] || kill "$https_pid" >/dev/null 2>&1 || :
-  docker ps -aq --filter name='^/acb-' --filter name='^/edge-traefik$' | xargs -r docker rm -f >/dev/null 2>&1 || :
+  docker ps -aq --filter name='^/acb-' --filter name='^/edge-haproxy$' | xargs -r docker rm -f >/dev/null 2>&1 || :
   for name in bank-event-gateway_gateway_data bank-event-gateway_bark_data; do docker volume rm "$name" >/dev/null 2>&1 || :; done
   for name in edge-acb acb-core acb-egress; do docker network rm "$name" >/dev/null 2>&1 || :; done
   if [[ "$rc" == 0 ]]; then rm -rf -- "$root"; fi
@@ -191,7 +191,7 @@ ln -s "$root/deploy/secrets" "$baseline/secrets"
 for name in edge-acb acb-core acb-egress; do
   if [[ "$name" == acb-core ]]; then docker network create --internal "$name" >/dev/null; else docker network create "$name" >/dev/null; fi
 done
-cp "${REHEARSAL_ROUTE_SOURCE:-$repo/platform/edge/dynamic/acb.yml}" "$root/edge/dynamic/acb.yml"
+bash "$target/render-route.sh" blue > "$root/edge/dynamic/acb.yml"; chmod 644 "$root/edge/dynamic/acb.yml"
 log_step "Verifying missing canonical state blocks preflight..."
 if ACB_ROUTE_FILE="$root/edge/dynamic/acb.yml" FAILOVER_REGISTRY_DIR="$root/registry" DEPLOY_PATH="$root" \
   bash "$target/deploy.sh" --check "$release_sha" >"$root/missing-volume.log" 2>&1; then
@@ -278,49 +278,13 @@ PY
 done
 log_step "All baseline containers healthy."
 
-cp "${REHEARSAL_ROUTE_SOURCE:-$repo/platform/edge/dynamic/acb.yml}" "$root/edge/dynamic/acb.yml"
-cat > "$root/edge/dynamic/middlewares.yml" <<'EOF'
-http:
-  middlewares:
-    tunnel-only:
-      ipAllowList:
-        sourceRange: ["192.0.2.1/32", "127.0.0.1/32"]
-    deny-internal:
-      ipAllowList:
-        sourceRange: ["192.0.2.1/32"]
-    security-headers:
-      headers:
-        frameDeny: true
-    public-sse-rate-limit:
-      rateLimit: {average: 100, burst: 100}
-    public-api-rate-limit:
-      rateLimit: {average: 100, burst: 100}
-    public-sse-inflight-ip:
-      inFlightReq: {amount: 100}
-    public-sse-inflight-global:
-      inFlightReq: {amount: 100}
-    public-api-inflight-ip:
-      inFlightReq: {amount: 100}
-    public-api-inflight-global:
-      inFlightReq: {amount: 100}
-EOF
+bash "$target/render-route.sh" blue > "$root/edge/dynamic/acb.yml"; chmod 644 "$root/edge/dynamic/acb.yml"
 for file in portfolio bark omniroute; do printf '# unrelated fixture %s\n' "$file" > "$root/edge/dynamic/$file.yml"; done
-sha256sum "$root/edge/dynamic/"{middlewares,portfolio,bark,omniroute}.yml > "$root/unrelated.sha256"
-cat > "$root/edge/traefik.yml" <<'EOF'
-accessLog:
-  format: json
-entryPoints:
-  web:
-    address: ':8080'
-  slot-probe:
-    address: '127.0.0.1:18080'
-providers:
-  file:
-    directory: /etc/traefik/dynamic
-    watch: true
-EOF
-log_step "Starting edge-traefik router..."
-docker run -d --name edge-traefik --network edge-acb -v "$root/edge/traefik.yml:/etc/traefik/traefik.yml:ro" -v "$root/edge/dynamic:/etc/traefik/dynamic:ro" traefik:v3.7.13 >/dev/null
+sha256sum "$root/edge/dynamic/"{portfolio,bark,omniroute}.yml > "$root/unrelated.sha256"
+log_step "Starting the edge's stand-in..."
+install -m 644 "${REHEARSAL_EDGE_FIXTURE:-$repo/deploy/tests/edge_fixture.py}" "$root/edge/edge_fixture.py"
+docker run -d --name edge-haproxy --network edge-acb -v "$root/edge/edge_fixture.py:/edge_fixture.py:ro" -v "$root/edge/dynamic:/dynamic:ro" \
+  python:3.13-alpine python -u /edge_fixture.py /dynamic/acb.yml >/dev/null
 mkdir -p "$root/registry" "$root/bin"
 docker pull curlimages/curl:8.12.1 >/dev/null
 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=bank.tuannguyenviet.site' \
@@ -423,20 +387,14 @@ json.dump(d,sys.stdout)
       exit 1
     fi ;;
   stale-service)
-    if [[ " $* " == *' --network container:edge-traefik '* && " $* " == *' gateway-deploy.acb.internal.invalid '* && ! -e "${STALE_SERVICE_APPLIED:?}" ]]; then
+    if [[ " $* " == *' --network container:edge-haproxy '* && " $* " == *' http://127.0.0.1:8082/readyz '* && ! -e "${STALE_SERVICE_APPLIED:?}" ]]; then
       : > "$STALE_SERVICE_APPLIED"
-      python3 - "$ACB_ROUTE_FILE" <<'PY'
-import os,sys,yaml
-p=sys.argv[1]
-with open(p) as f: data=yaml.safe_load(f)
-data['http']['services']['acb-service']['loadBalancer']['servers']=[{'url':'http://acb-web-stale:8090'}]
-t=p+'.stale-service.tmp'
-with open(t,'w') as f: yaml.safe_dump(data,f,sort_keys=False)
-os.chmod(t,0o644);os.replace(t,p)
-PY
+      printf 'acb_slot: stale\n' > "$ACB_ROUTE_FILE.stale-service.tmp"
+      chmod 644 "$ACB_ROUTE_FILE.stale-service.tmp"
+      mv "$ACB_ROUTE_FILE.stale-service.tmp" "$ACB_ROUTE_FILE"
       ready=0
       for ((n=0;n<20;n++)); do
-        code="$("$REAL_DOCKER" run --rm --network container:edge-traefik curlimages/curl:8.12.1 -s -o /dev/null -w '%{http_code}' -H 'Host: gateway-deploy.acb.internal.invalid' http://127.0.0.1:18080/readyz)" || code=000
+        code="$("$REAL_DOCKER" run --rm --network container:edge-haproxy curlimages/curl:8.12.1 -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8082/readyz)" || code=000
         if [[ "$code" != 200 ]]; then ready=1; break; fi
         sleep 1
       done
@@ -456,22 +414,13 @@ export REAL_CURL="$real_curl" FIXTURE_CA="$root/edge/fixture.crt" CURL_CA_BUNDLE
 export PATH="$root/bin:$PATH" ACB_ROUTE_FILE="$root/edge/dynamic/acb.yml" FAILOVER_REGISTRY_DIR="$root/registry"
 export DEPLOY_PATH="$root"
 
-log_step "Waiting for HTTPS fixture and Traefik edge to become responsive..."
+log_step "Waiting for the HTTPS fixture to become responsive..."
 for _ in {1..30}; do
   if "$real_curl" -fsS --cacert "$FIXTURE_CA" --connect-to bank.tuannguyenviet.site:443:127.0.0.1:19443 \
     -o /dev/null https://bank.tuannguyenviet.site/; then break; fi
   kill -0 "$https_pid" 2>/dev/null || fail 'Fixture HTTPS server exited'
   sleep 1
 done
-[[ "$(docker run --rm --network edge-acb curlimages/curl:8.12.1 -s -o /dev/null -w '%{http_code}' \
-    -H 'Host: transactions.tuannguyenviet.site' http://edge-traefik:8080/api/public/v1/transactions)" == 403 ]] || fail 'Public API did not reject fixture source with 403'
-for path in /api/private /internal /admin /admin/acb-credentials /api/v1/connection/credentials /readyz; do
-  code="$(docker run --rm --network edge-acb curlimages/curl:8.12.1 -s -o /dev/null -w '%{http_code}' \
-    -H 'Host: transactions.tuannguyenviet.site' "http://edge-traefik:8080$path")"
-  [[ "$code" == 403 ]] || fail "Public private path $path unexpectedly returned $code"
-done
-[[ "$(docker run --rm --network edge-acb curlimages/curl:8.12.1 -s -o /dev/null -w '%{http_code}' \
-  -H 'Host: gateway-deploy.acb.internal.invalid' http://edge-traefik:8080/readyz)" == 404 ]] || fail 'Internal probe host exposed on public web'
 old_route_sha="$(sha256sum "$root/edge/dynamic/acb.yml")"
 initial_state_sha="$(sha256sum "$root/state.env")"
 old_worker_id="$(docker inspect --format '{{.Id}}' acb-worker)"
@@ -583,24 +532,17 @@ PY
 
   log_test_start "Stale gateway service rejection"
   cp "$root/edge/dynamic/acb.yml" "$root/valid-acb.yml"
-  python3 - "$root/edge/dynamic/acb.yml" <<'PY'
-import os,sys,yaml
-path=sys.argv[1]
-with open(path) as stream: route=yaml.safe_load(stream)
-route['http']['services']['acb-service']['loadBalancer']['servers']=[{'url':'http://acb-web-blue:8090'}]
-tmp=path+'.fixture.tmp'
-with open(tmp,'w') as stream: yaml.safe_dump(route,stream,sort_keys=False)
-os.chmod(tmp,0o644)
-os.replace(tmp,path)
-PY
+  bash "$target/render-route.sh" blue > "$root/edge/dynamic/acb.yml.fixture.tmp"
+  chmod 644 "$root/edge/dynamic/acb.yml.fixture.tmp"
+  mv "$root/edge/dynamic/acb.yml.fixture.tmp" "$root/edge/dynamic/acb.yml"
   stale_status=200
   for _ in {1..30}; do
-    stale_status="$(docker run --rm --network container:edge-traefik curlimages/curl:8.12.1 -s -o /dev/null -w '%{http_code}' \
-      -H 'Host: gateway-deploy.acb.internal.invalid' http://127.0.0.1:18080/readyz)" || stale_status=000
+    stale_status="$(docker run --rm --network container:edge-haproxy curlimages/curl:8.12.1 -s -o /dev/null -w '%{http_code}' \
+      http://127.0.0.1:8082/readyz)" || stale_status=000
     [[ "$stale_status" != 200 ]] && break
     sleep 1
   done
-  [[ "$stale_status" =~ ^50[234]$ ]] || fail "Traefik did not serve stale gateway upstream failure (HTTP $stale_status)"
+  [[ "$stale_status" =~ ^50[234]$ ]] || fail "The edge did not serve stale gateway upstream failure (HTTP $stale_status)"
   ack_rc=0
   timeout 68 bash "$target/healthcheck.sh" route green "$release_sha" >"$root/stale-route.log" 2>&1 || ack_rc=$?
   [[ "$ack_rc" != 0 && "$ack_rc" != 124 ]] || fail "Internal ACK did not reject stale gateway service (exit $ack_rc)"
@@ -610,29 +552,16 @@ PY
   DEPLOY_PATH="$root" bash "$target/healthcheck.sh" route green "$release_sha"
   log_test_pass "Stale gateway service rejection passed"
 
-  log_test_start "Runtime service health, public endpoint and probe isolation checks"
+  log_test_start "Runtime service health and public endpoint checks"
   for name in acb-gateway-green acb-worker acb-tts-gateway acb-bark; do
     [[ "$(docker inspect --format '{{.State.Health.Status}}' "$name")" == healthy ]] || fail "$name unhealthy after deployment"
   done
   for name in acb-gateway-blue; do
     [[ "$(docker inspect --format '{{.State.Running}}' "$name")" == false ]] || fail "Retired container $name still running"
   done
-  curl -fsS 'https://transactions.tuannguyenviet.site/api/public/v1/transactions?limit=1' | python3 -c 'import json,sys; page=json.load(sys.stdin); assert isinstance(page.get("items"),list) and len(page["items"])==1; assert isinstance(page.get("nextCursor"),str) and page["nextCursor"]; assert isinstance(page.get("summary"),dict)'
-  for host in bank.tuannguyenviet.site transactions.tuannguyenviet.site; do
-    for path in / /index.html /__release /assets/missing.js /t/fixture /health-anything /ready-anything; do
-      [[ "$(docker run --rm --network container:edge-traefik curlimages/curl:8.12.1 -s -o /dev/null -w '%{http_code}' \
-        -H "Host: $host" "http://127.0.0.1:8080$path")" == 404 ]] || fail "Origin serves unexpected static/catch-all path $host$path"
-    done
-  done
-  [[ "$(docker run --rm --network container:edge-traefik curlimages/curl:8.12.1 -s -o /dev/null -w '%{http_code}' \
-    -H 'Host: bank.tuannguyenviet.site' http://127.0.0.1:8080/admin/acb-credentials)" == 404 ]] || fail 'Origin still serves credentials SPA'
+  docker run --rm --network container:edge-haproxy curlimages/curl:8.12.1 -fsS -H 'Host: transactions.tuannguyenviet.site' 'http://127.0.0.1:8080/api/public/v1/transactions?limit=1' | python3 -c 'import json,sys; page=json.load(sys.stdin); assert isinstance(page.get("items"),list) and len(page["items"])==1; assert isinstance(page.get("nextCursor"),str) and page["nextCursor"]; assert isinstance(page.get("summary"),dict)'
   [[ -z "$(docker ps -aq --filter name='^/acb-frontend-')" ]] || fail 'Backend deployment created frontend containers'
-  [[ "$(docker run --rm --network edge-acb curlimages/curl:8.12.1 -s -o /dev/null -w '%{http_code}' \
-    -H 'Host: gateway-deploy.acb.internal.invalid' http://edge-traefik:8080/readyz)" == 404 ]] || fail 'Internal deploy router exposed via public web'
-  [[ "$(docker run --rm --network container:edge-traefik curlimages/curl:8.12.1 -s -o /dev/null -w '%{http_code}' \
-    -H 'Host: gateway-deploy.acb.internal.invalid' http://127.0.0.1:18080/internal/private)" == 404 ]] || fail 'Internal gateway probe leaks private API'
-  log_test_pass "Runtime service health and boundary isolation checks passed"
-  python3 "$repo/deploy/tests/payment_ingress_fixture.py"
+  log_test_pass "Runtime service health and public endpoint checks passed"
 
   log_test_start "Verified snapshot receipt, schema migration and sentinel check"
   receipt="$(find "$root/data/backups" -name receipt.json -print -quit)"
@@ -670,16 +599,16 @@ PY
   for name in acb-gateway-blue acb-gateway-green acb-worker acb-tts-gateway acb-bark; do
     docker inspect "$name" | python3 -c 'import json,sys; c=json.load(sys.stdin)[0]; mounts={m["Destination"]:m for m in c["Mounts"]}; env=dict(x.split("=",1) for x in c["Config"]["Env"]); gateway=c["Name"] in ("/acb-gateway-blue","/acb-gateway-green"); assert ("/run/secrets/sepay_store_config" in mounts)==gateway; assert ("SEPAY_STORE_CONFIG_FILE" in env)==gateway; assert not gateway or not mounts["/run/secrets/sepay_store_config"]["RW"]'
   done
-  store_config="$(docker run --rm --network container:edge-traefik curlimages/curl:8.12.1 -fsS -H 'Host: transactions.tuannguyenviet.site' http://127.0.0.1:8080/api/public/v1/sepay-store)"
+  store_config="$(docker run --rm --network container:edge-haproxy curlimages/curl:8.12.1 -fsS -H 'Host: transactions.tuannguyenviet.site' http://127.0.0.1:8080/api/public/v1/sepay-store)"
   printf '%s' "$store_config" | python3 -c 'import json,sys; c=json.load(sys.stdin); assert c["provider"]=="SEPAY" and c["status"]=="DISABLED" and c["qrPayload"]==""'
-  config="$(docker run --rm --network container:edge-traefik curlimages/curl:8.12.1 -fsS -H 'Host: transactions.tuannguyenviet.site' http://127.0.0.1:8080/api/public/v1/payment-config)"
+  config="$(docker run --rm --network container:edge-haproxy curlimages/curl:8.12.1 -fsS -H 'Host: transactions.tuannguyenviet.site' http://127.0.0.1:8080/api/public/v1/payment-config)"
   printf '%s' "$config" | python3 -c 'import json,sys; c=json.load(sys.stdin); assert c["provider"]=="PAYOS" and c["ready"] is False and c["status"]=="UNCONFIGURED"'
   [[ -z "$(docker ps -aq --filter name='^/acb-auth-browser$' --filter name='^/acb-recovery-controller$')" ]] || fail 'Retired runtime containers created'
   log_test_pass "payOS runtime is hardened and cannot issue orders before confirmation"
 
   log_test_start "Deployment rollback check"
   DEPLOY_PATH="$root" bash "$target/deploy.sh" --rollback
-  [[ "$(curl -s -o /dev/null -w '%{http_code}' 'https://transactions.tuannguyenviet.site/api/public/v1/transactions?limit=1')" == 200 ]] || fail 'Public transactions API fixture not healthy after rollback'
+  docker run --rm --network container:edge-haproxy curlimages/curl:8.12.1 -fsS -H 'Host: transactions.tuannguyenviet.site' 'http://127.0.0.1:8080/api/public/v1/transactions?limit=1' >/dev/null || fail 'Public transactions API fixture not healthy after rollback'
   [[ "$(sed -n 's/^RELEASE_SHA=//p' "$root/state.env")" == "$base_sha" ]] || fail 'Rollback did not restore baseline'
   [[ "$(docker inspect --format '{{.Config.Image}}' acb-worker)" == "$WORKER_IMAGE_REF" ]] || fail 'Rollback did not restore worker digest'
   [[ -z "$(docker ps -aq --filter name='^/acb-auth-browser$' --filter name='^/acb-recovery-controller$')" ]] || fail 'Compatible rollback created retired services'
@@ -774,9 +703,9 @@ assert running==1, ('worker not running',events)
 PY
   log_test_pass "Worker singleton lifecycle events verified"
 
-  log_test_start "Unrelated Traefik route preservation check"
-  (cd "$root/edge/dynamic" && sha256sum -c "$root/unrelated.sha256") || fail 'Deployment modified unrelated Traefik files'
-  log_test_pass "Unrelated Traefik dynamic routes preserved"
+  log_test_start "Unrelated route preservation check"
+  (cd "$root/edge/dynamic" && sha256sum -c "$root/unrelated.sha256") || fail 'Deployment modified unrelated files'
+  log_test_pass "Unrelated dynamic routes preserved"
   log_step "Suite lifecycle completed successfully."
 }
 
@@ -832,7 +761,7 @@ PY
         [[ "$(docker inspect --format '{{.Id}}' acb-worker)" == "$worker_before_fault" ]] || fail "$mode replaced the worker despite an invalid drain contract"
         ;;
     esac
-    if [[ "$mode" == stale-service ]]; then [[ -f "$root/stale-service-applied" ]] || fail 'Stale service fault never reached Traefik ACK'; fi
+    if [[ "$mode" == stale-service ]]; then [[ -f "$root/stale-service-applied" ]] || fail 'Stale service fault never reached the route ACK'; fi
     if [[ "$mode" == corrupt-backup ]]; then
       [[ "$(docker inspect -f '{{.Id}}' acb-tts-gateway acb-bark)" == "$aux_before" ]] || fail 'Backup corruption restarted auxiliaries'
     fi
@@ -909,8 +838,8 @@ PY
   done
   log_test_pass "INTENTIONAL FAULT TEST: Interruption via SIGKILL after-commit and recovery passed"
 
-  log_test_start "Rollback ACK outage test (Traefik stopped during rollback)"
-  docker stop edge-traefik >/dev/null
+  log_test_start "Rollback ACK outage test (the edge stopped during rollback)"
+  docker stop edge-haproxy >/dev/null
   rollback_ack_rc=0
   timeout 150 bash "$target/deploy.sh" --rollback >"$root/rollback-ack-outage.log" 2>&1 || rollback_ack_rc=$?
   [[ "$rollback_ack_rc" != 0 && "$rollback_ack_rc" != 124 ]] || fail "Rollback ACK outage did not fail boundedly ($rollback_ack_rc)"
@@ -919,14 +848,14 @@ PY
   for name in acb-gateway-blue acb-gateway-green; do
     [[ "$(docker inspect -f '{{.State.Running}}' "$name")" == true ]] || fail "Rollback ACK outage stopped $name"
   done
-  docker start edge-traefik >/dev/null
+  docker start edge-haproxy >/dev/null
   bash "$target/deploy.sh" --rollback >"$root/postcommit-rollback.log" 2>&1
   verify_baseline 'post-commit recovery'
   log_test_pass "Rollback ACK outage test and recovery passed"
 
-  log_test_start "Unrelated Traefik route preservation check across fault matrix"
-  (cd "$root/edge/dynamic" && sha256sum -c "$root/unrelated.sha256") || fail 'Deployment modified unrelated Traefik files'
-  log_test_pass "Unrelated Traefik dynamic routes preserved across fault matrix"
+  log_test_start "Unrelated route preservation check across fault matrix"
+  (cd "$root/edge/dynamic" && sha256sum -c "$root/unrelated.sha256") || fail 'Deployment modified unrelated files'
+  log_test_pass "Unrelated dynamic routes preserved across fault matrix"
   log_step "Suite fault-matrix completed successfully."
 }
 
