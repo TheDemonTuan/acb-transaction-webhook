@@ -25,7 +25,8 @@ ENV PATH="/opt/venv/bin:$PATH" \
     TTS_VOICEPACK_ROOT=/app/assets/voicepacks \
     HF_HOME=/app/assets/models/vieneu/hf \
     HF_HUB_OFFLINE=1 \
-    HF_HUB_DISABLE_TELEMETRY=1
+    HF_HUB_DISABLE_TELEMETRY=1 \
+    ORT_DISABLE_TELEMETRY=1
 WORKDIR /app
 RUN apt-get update && \
     apt-get upgrade -y && \
