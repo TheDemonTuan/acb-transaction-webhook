@@ -16,7 +16,9 @@
     "custom.regex"
   ],
   "timezone": "Asia/Ho_Chi_Minh",
-  "dependencyDashboard": true,
+  "dependencyDashboard": {
+    "enabled": true
+  },
   "prConcurrentLimit": 3,
   "prHourlyLimit": 2,
   "minimumReleaseAge": "3 days",
