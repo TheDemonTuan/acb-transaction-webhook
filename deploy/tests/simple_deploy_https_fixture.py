@@ -19,6 +19,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                                                  and not self.path.startswith('/api/integrations/')):
             self.send_response(302)
             self.send_header('Location', 'https://thedemontuan.cloudflareaccess.com/cdn-cgi/access/login/fixture')
+            self.send_header('Content-Length', '0')
             self.end_headers()
             return
         if host != 'transactions.tuannguyenviet.site':
